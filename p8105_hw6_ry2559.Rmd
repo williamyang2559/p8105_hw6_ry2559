@@ -152,35 +152,107 @@ The estimated adjusted odds ratios vary considerably across cities. In many citi
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # Problem 2
+```{r}
+data("weather_df")
+
+weather_df
+```
 
 
+```{r}
+weather_model = lm(
+  tmax ~ tmin + prcp,
+  data = weather_df
+)
+
+broom::glance(weather_model) |>
+  select(r.squared)
+
+broom::tidy(weather_model) |>
+  select(term, estimate)
+```
 
 
+```{r}
+set.seed(1)
+
+bootstrap_results = weather_df |>
+  modelr::bootstrap(n = 5000) |>
+  mutate(
+    model = map(
+      strap,
+      ~ lm(
+        tmax ~ tmin + prcp,
+        data = .x
+      )
+    ),
+    r_squared = map_dbl(
+      model,
+      ~ broom::glance(.x)$r.squared
+    ),
+    beta_ratio = map_dbl(
+      model,
+      ~ {
+        coef_results = broom::tidy(.x)
+
+        beta_1 = coef_results |>
+          filter(term == "tmin") |>
+          pull(estimate)
+
+        beta_2 = coef_results |>
+          filter(term == "prcp") |>
+          pull(estimate)
+
+        beta_1 / beta_2
+      }
+    )
+  ) |>
+  select(r_squared, beta_ratio)
+
+bootstrap_results
+```
+
+
+```{r}
+bootstrap_results |>
+  ggplot(aes(x = r_squared)) +
+  geom_histogram(bins = 40) +
+  labs(
+    x = "R-squared",
+    y = "Frequency",
+    title = "Bootstrap Distribution of R-squared"
+  ) +
+  theme_minimal()
+
+bootstrap_results |>
+  ggplot(aes(x = beta_ratio)) +
+  geom_histogram(bins = 40) +
+  labs(
+    x = "Beta 1 / Beta 2",
+    y = "Frequency",
+    title = "Bootstrap Distribution of Beta 1 / Beta 2"
+  ) +
+  theme_minimal()
+```
+
+
+```{r}
+bootstrap_ci = bootstrap_results |>
+  summarize(
+    r2_lower = quantile(r_squared, 0.025),
+    r2_upper = quantile(r_squared, 0.975),
+    ratio_lower = quantile(beta_ratio, 0.025),
+    ratio_upper = quantile(beta_ratio, 0.975)
+  )
+
+bootstrap_ci
+```
+
+
+The bootstrap distribution of \(R^2\) is approximately symmetric and tightly concentrated around 0.94. The 95% bootstrap confidence interval for \(R^2\) is approximately 0.934 to 0.947, indicating that the model consistently explains a large proportion of the variation in maximum temperature across bootstrap samples.
+
+The bootstrap distribution of \(\hat{\beta}_1 / \hat{\beta}_2\) is less symmetric and shows a longer left tail. The 95% bootstrap confidence interval for this ratio is approximately -279.75 to -125.69.
 
 
 
