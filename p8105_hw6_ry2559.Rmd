@@ -19,7 +19,186 @@ knitr::opts_chunk$set(
 ```
 
 # Problem 1
+```{r}
+homicide_df = read_csv(
+  "https://raw.githubusercontent.com/washingtonpost/data-homicides/master/homicide-data.csv"
+) |>
+  mutate(
+    city_state = str_c(city, state, sep = ", "),
+    solved = if_else(disposition == "Closed by arrest", 1, 0),
+    victim_age = as.numeric(na_if(victim_age, "Unknown"))
+  ) |>
+  filter(
+    !city_state %in% c(
+      "Dallas, TX",
+      "Phoenix, AZ",
+      "Kansas City, MO",
+      "Tulsa, AL"
+    ),
+    victim_race %in% c("White", "Black")
+  )
+
+homicide_df
+```
+
+
+```{r}
+baltimore_model = homicide_df |>
+  filter(city_state == "Baltimore, MD") |>
+  mutate(
+    victim_sex = factor(victim_sex, levels = c("Female", "Male")),
+    victim_race = factor(victim_race, levels = c("White", "Black"))
+  ) |>
+  glm(
+    solved ~ victim_age + victim_sex + victim_race,
+    data = _,
+    family = binomial()
+  )
+
+baltimore_results = broom::tidy(
+  baltimore_model,
+  conf.int = TRUE,
+  exponentiate = TRUE
+)
+
+baltimore_results
+```
+
+```{r}
+baltimore_sex_or = baltimore_results |>
+  filter(term == "victim_sexMale") |>
+  select(estimate, conf.low, conf.high)
+
+baltimore_sex_or
+```
+
+
+For Baltimore, MD, the adjusted odds ratio for solving homicides comparing male victims to female victims is approximately 0.43, with a 95% confidence interval from 0.32 to 0.56. Holding victim age and race constant, homicides involving male victims have lower odds of being solved than homicides involving female victims.
+
+
+```{r}
+city_results = homicide_df |>
+  mutate(
+    victim_sex = factor(victim_sex, levels = c("Female", "Male")),
+    victim_race = factor(victim_race, levels = c("White", "Black"))
+  ) |>
+  nest(data = -city_state) |>
+  mutate(
+    model = map(
+      data,
+      ~ glm(
+        solved ~ victim_age + victim_sex + victim_race,
+        data = .x,
+        family = binomial()
+      )
+    ),
+    results = map(
+      model,
+      ~ broom::tidy(
+        .x,
+        conf.int = TRUE,
+        exponentiate = TRUE
+      )
+    )
+  ) |>
+  select(city_state, results) |>
+  unnest(results) |>
+  filter(term == "victim_sexMale") |>
+  select(
+    city_state,
+    estimate,
+    conf.low,
+    conf.high
+  )
+
+city_results
+```
+
+
+```{r}
+city_results |>
+  mutate(
+    city_state = fct_reorder(city_state, estimate)
+  ) |>
+  ggplot(
+    aes(
+      x = city_state,
+      y = estimate
+    )
+  ) +
+  geom_point() +
+  geom_errorbar(
+    aes(
+      ymin = conf.low,
+      ymax = conf.high
+    ),
+    width = 0.2
+  ) +
+  geom_hline(
+    yintercept = 1,
+    linetype = "dashed"
+  ) +
+  coord_flip() +
+  labs(
+    x = "City",
+    y = "Adjusted Odds Ratio",
+    title = "Adjusted Odds Ratios for Solving Homicides: Male vs Female Victims"
+  ) +
+  theme_minimal()
+```
+
+
+The estimated adjusted odds ratios vary considerably across cities. In many cities, the odds ratio is below 1, suggesting that homicides involving male victims have lower odds of being solved than homicides involving female victims after adjusting for victim age and race. However, many of the 95% confidence intervals include 1, indicating that the difference is not statistically clear in those cities. Some cities also have relatively wide confidence intervals, reflecting greater uncertainty in the estimated odds ratios.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 # Problem 2
 
+
+
+
+
+
+
 # Problem 3
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
