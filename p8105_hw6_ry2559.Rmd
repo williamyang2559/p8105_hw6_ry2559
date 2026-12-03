@@ -258,9 +258,229 @@ The bootstrap distribution of \(\hat{\beta}_1 / \hat{\beta}_2\) is less symmetri
 
 # Problem 3
 
+```{r}
+birthweight_df = read_csv(
+  "data/birthweight.csv",
+  show_col_types = FALSE
+)
+
+birthweight_df
+
+dim(birthweight_df)
+
+names(birthweight_df)
+
+birthweight_df |>
+  summarize(
+    across(
+      everything(),
+      ~ sum(is.na(.x))
+    )
+  )
+
+birthweight_df |>
+  count(babysex)
+
+birthweight_df |>
+  count(frace)
+
+birthweight_df |>
+  count(malform)
+
+birthweight_df |>
+  count(mrace)
+```
 
 
+```{r}
+birthweight_clean = birthweight_df |>
+  mutate(
+    babysex = factor(
+      babysex,
+      levels = c(1, 2),
+      labels = c("Male", "Female")
+    ),
+    frace = factor(
+      frace,
+      levels = c(1, 2, 3, 4, 8),
+      labels = c(
+        "White",
+        "Black",
+        "Asian",
+        "Puerto Rican",
+        "Other"
+      )
+    ),
+    malform = factor(
+      malform,
+      levels = c(0, 1),
+      labels = c("Absent", "Present")
+    ),
+    mrace = factor(
+      mrace,
+      levels = c(1, 2, 3, 4),
+      labels = c(
+        "White",
+        "Black",
+        "Asian",
+        "Puerto Rican"
+      )
+    )
+  )
 
+birthweight_clean
+```
+
+
+```{r}
+birthweight_model = lm(
+  bwt ~ bhead + blength + gaweeks + babysex +
+    smoken + ppbmi + wtgain,
+  data = birthweight_clean
+)
+
+birthweight_diagnostics = birthweight_clean |>
+  modelr::add_predictions(birthweight_model) |>
+  modelr::add_residuals(birthweight_model)
+
+birthweight_diagnostics |>
+  ggplot(aes(x = pred, y = resid)) +
+  geom_point(alpha = 0.3) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed"
+  ) +
+  labs(
+    x = "Fitted Values",
+    y = "Residuals",
+    title = "Residuals versus Fitted Values for Proposed Birthweight Model"
+  ) +
+  theme_minimal()
+```
+
+
+I proposed a regression model for birthweight using infant head circumference, length at birth, gestational age, sex, maternal smoking during pregnancy, pre-pregnancy BMI, and maternal weight gain during pregnancy. This model combines measures of infant size and gestational development with maternal characteristics that may plausibly be associated with birthweight. The goal is to use a reasonably interpretable model rather than to construct an overly complex model solely to optimize prediction.
+
+
+```{r}
+model_main = birthweight_model
+
+model_length_ga = lm(
+  bwt ~ blength + gaweeks,
+  data = birthweight_clean
+)
+
+model_interaction = lm(
+  bwt ~ bhead * blength * babysex,
+  data = birthweight_clean
+)
+```
+
+
+```{r}
+set.seed(1)
+
+cv_df = modelr::crossv_mc(
+  birthweight_clean,
+  n = 100
+) |>
+  mutate(
+    train = map(train, as_tibble),
+    test = map(test, as_tibble),
+
+    model_main = map(
+      train,
+      ~ lm(
+        bwt ~ bhead + blength + gaweeks + babysex +
+          smoken + ppbmi + wtgain,
+        data = .x
+      )
+    ),
+
+    model_length_ga = map(
+      train,
+      ~ lm(
+        bwt ~ blength + gaweeks,
+        data = .x
+      )
+    ),
+
+    model_interaction = map(
+      train,
+      ~ lm(
+        bwt ~ bhead * blength * babysex,
+        data = .x
+      )
+    ),
+
+    rmse_main = map2_dbl(
+      model_main,
+      test,
+      modelr::rmse
+    ),
+
+    rmse_length_ga = map2_dbl(
+      model_length_ga,
+      test,
+      modelr::rmse
+    ),
+
+    rmse_interaction = map2_dbl(
+      model_interaction,
+      test,
+      modelr::rmse
+    )
+  )
+
+cv_results = cv_df |>
+  select(
+    rmse_main,
+    rmse_length_ga,
+    rmse_interaction
+  )
+
+cv_results
+```
+
+
+```{r}
+cv_summary = cv_results |>
+  pivot_longer(
+    cols = everything(),
+    names_to = "model",
+    values_to = "rmse"
+  ) |>
+  mutate(
+    model = recode(
+      model,
+      rmse_main = "Proposed Model",
+      rmse_length_ga = "Length + Gestational Age",
+      rmse_interaction = "Interaction Model"
+    )
+  )
+
+cv_summary |>
+  group_by(model) |>
+  summarize(
+    mean_rmse = mean(rmse),
+    sd_rmse = sd(rmse),
+    .groups = "drop"
+  )
+
+cv_summary |>
+  ggplot(aes(x = model, y = rmse)) +
+  geom_violin() +
+  geom_boxplot(width = 0.15) +
+  labs(
+    x = "Model",
+    y = "Cross-Validated RMSE",
+    title = "Cross-Validated Prediction Error Across Models"
+  ) +
+  theme_minimal()
+```
+
+
+The proposed model had the lowest cross-validated prediction error, with a mean RMSE of approximately 282.7. The interaction model performed slightly worse, with a mean RMSE of approximately 288.6, while the model using only birth length and gestational age had the highest mean RMSE at approximately 332.2. These results suggest that including infant size, gestational age, sex, and selected maternal characteristics improves prediction of birthweight compared with the two alternative models.
 
 
 
